@@ -1,0 +1,184 @@
+# Evidências de Testes e Validação — Contato Seguro Slim
+
+Este documento registra as verificações automatizadas, os testes ponta a ponta executados contra a API real (`http://localhost:8080`) e as validações manuais realizadas na interface web (`https://localhost:5100/`), acompanhadas das respectivas capturas de tela em `evidencias/`.
+
+---
+
+## 1. Verificações Automatizadas do Front-end (`client/`)
+
+Executadas dentro do container `frontend`:
+
+| Verificação | Comando | Resultado Obtido |
+|---|---|---|
+| Lint (ESLint) | `pnpm lint` | **Aprovado** (0 erros, 0 *warnings*) |
+| Typecheck (TypeScript) | `pnpm exec tsc -p tsconfig.app.json --noEmit` | **Aprovado nos arquivos criados/alterados** — os únicos erros (4) estão em `service.helper.test.ts`, arquivo do template original não modificado (mock parcial de `useAppProps`). *Obs.: `pnpm lint:tsc` usa o `tsconfig.json` raiz, que tem `files: []` e não verifica nenhum arquivo; por isso o typecheck foi feito direto no `tsconfig.app.json`.* |
+| Testes Unitários (Vitest) | `pnpm test` | **Aprovado** — 5 arquivos de teste, **27/27 testes passaram** (`service.helper.test.ts`, `formatters.test.ts`, `person.error.test.ts`, `person.mapper.test.ts`, `involvement.test.ts`) |
+| Build de Produção (Vite) | `pnpm exec vite build` | **Aprovado** — 3.929 módulos transformados, bundle gerado em `dist/` *(nota: `pnpm build` executa `tsc -b` antes do Vite e falha pelo mesmo erro pré-existente em `service.helper.test.ts` descrito acima; nenhum erro nos arquivos criados/alterados)* |
+
+---
+
+## 2. Cenários Validados Ponta a Ponta contra a API Real (`http://localhost:8080`)
+
+### Cenário 1 — Cadastrar nova pessoa e verificar retorno (Épico 1)
+1. **O que foi testado:** Criação e persistência de uma nova pessoa no sistema.
+2. **Como foi testado:** Enviado `POST /people` com `name: "Mariana Souza"`, `cpf: "77788899900"`, `email: "mariana.souza@example.com"`, `birth_date: "1992-05-20"`.
+3. **Resultado esperado:** resposta de sucesso com os dados persistidos da pessoa e ID atribuído (o corpo traz `statusCode: 201`, mas o back-end sempre responde HTTP `200` em sucesso; ver seção 2 do [DESIGN_PLAN.md](DESIGN_PLAN.md)).
+4. **Resultado obtido:** HTTP `200` com `{ id: 6, name: "Mariana Souza" }` persistido no MySQL.
+
+### Cenário 2 — Tentar cadastrar pessoa com CPF já existente (Épico 1)
+1. **O que foi testado:** Regra de unicidade de CPF no sistema.
+2. **Como foi testado:** Enviado `POST /people` usando o CPF já cadastrado `"12345678901"` (Ana Silva).
+3. **Resultado esperado:** Rejeição com status `409 Conflict` (mapeado na UI pelo `makePersonErrorMessage` para `"Este CPF já está cadastrado no sistema."`).
+4. **Resultado obtido:** HTTP `409` com descrição `"CPF already registered"`.
+
+### Cenário 3 — Editar dados de uma pessoa (Épico 1)
+1. **O que foi testado:** Atualização cadastral de pessoa existente.
+2. **Como foi testado:** Enviado `PUT /people/6` alterando `name` para `"Mariana Souza Silva"` e `email` para `"mariana.silva@example.com"`.
+3. **Resultado esperado:** HTTP `200` com os novos valores persistidos.
+4. **Resultado obtido:** HTTP `200` retornando `name: "Mariana Souza Silva"`.
+
+### Cenário 4 — Vincular pessoa sem papel de relatante mantém relato anônimo (Épico 2)
+1. **O que foi testado:** Vínculo de testemunha em um relato sem relatante e preservação do estado `is_anonymous`.
+2. **Como foi testado:** Enviado `POST /records/3/involvements` com `{ person_id: 6, type: "witness" }`, seguido de `GET /records/3/involvements`.
+3. **Resultado esperado:** Vínculo criado (`count = 1`) e `is_anonymous = true`.
+4. **Resultado obtido:** HTTP `200` na criação; listagem retornou `count = 1` e `is_anonymous = true`.
+
+### Cenário 5 — Tentar vincular a mesma pessoa duas vezes no mesmo relato (Épico 2)
+1. **O que foi testado:** Regra de unicidade de pessoa por relato (cenário de falha / vínculo inválido).
+2. **Como foi testado:** Enviado `POST /records/3/involvements` com `{ person_id: 6, type: "victim" }` para o mesmo relato `#3` onde a pessoa `6` já era `witness`.
+3. **Resultado esperado:** Rejeição com HTTP `409 Conflict` (mapeado na UI para `"Esta pessoa já está vinculada a este relato."`).
+4. **Resultado obtido:** HTTP `409` com descrição `"Person already involved in this record"`.
+
+### Cenário 6 — Vincular relatante torna o relato identificado (Épico 2)
+1. **O que foi testado:** Transição automática de `is_anonymous` ao adicionar um envolvido do tipo `whistleblower`.
+2. **Como foi testado:** Enviado `POST /records/3/involvements` com `{ person_id: 1, type: "whistleblower" }`, seguido de `GET /records/3/involvements`.
+3. **Resultado esperado:** Vínculo criado (`count = 2`) e `is_anonymous = false`.
+4. **Resultado obtido:** HTTP `200` na criação; listagem retornou `count = 2` e `is_anonymous = false`.
+
+### Cenário 7 — Desvincular envolvidos e excluir pessoa de teste (Limpeza e regra de anonimato)
+1. **O que foi testado:** Remoção de vínculos com recálculo de anonimato e exclusão da pessoa cadastrada para teste.
+2. **Como foi testado:** Enviado `DELETE /records/3/involvements/{id}` para os dois vínculos do relato `#3`, consultado `GET /records/3/involvements` e enviado `DELETE /people/6`.
+3. **Resultado esperado:** Ambos os vínculos removidos (`count = 0`), relato `#3` volta a `is_anonymous = true`, e pessoa `6` removida (`200`).
+4. **Resultado obtido:** `DELETE` dos vínculos retornou `200`, relato `#3` voltou para `count = 0` e `is_anonymous = true`, e `DELETE /people/6` retornou `200`.
+
+---
+
+## 3. Validação Manual na Interface Web (`https://localhost:5100/`) e Evidências Visuais
+
+### 3.1. Dashboard Operacional (`/`)
+1. **O que foi testado:** Exibição consolidada dos indicadores de empresas, pessoas, relatos anônimos/identificados e distribuição por status.
+2. **Como foi testado:** Acessada a rota `/` no navegador após aceitar o certificado HTTPS local.
+3. **Resultado esperado:** Exibição dos 4 cards de contagem (`2` empresas, `3` pessoas, `2 / 3` relatos anônimos, `1 / 3` relatos identificados), barras de distribuição por status e atalhos rápidos.
+4. **Resultado obtido:** Todos os indicadores e gráficos de status renderizados corretamente conforme esperado.
+
+![Dashboard operacional com indicadores e distribuição por status](evidencias/Dashboard.png)
+
+---
+
+### 3.2. Épico 1 — Listagem e Consulta de Pessoas (`/people`)
+1. **O que foi testado:** Listagem centralizada de pessoas com formatação de CPF, data de nascimento e campo de busca.
+2. **Como foi testado:** Acessado o menu **Pessoas** (`/people`) e conferida a tabela inicial com os registros populados.
+3. **Resultado esperado:** Exibição das colunas ID, Nome completo, CPF (`000.000.000-00`), E-mail, Data de nascimento (`DD/MM/YYYY`) e ações de edição/exclusão.
+4. **Resultado obtido:** Listagem renderizada corretamente com formatação e barra de busca operacional.
+
+![Tela de listagem de pessoas](evidencias/People1.png)
+
+---
+
+### 3.3. Épico 1 — Validação de CPF Único no Cadastro (`/people`)
+1. **O que foi testado:** Bloqueio e feedback ao usuário na tentativa de cadastrar pessoa com CPF já existente no sistema.
+2. **Como foi testado:** Aberto o modal **Cadastrar pessoa**, preenchido nome completo e e-mail fictícios (`João Pereira`, `joao.pereira@example.com`), data de nascimento (`13/05/1996`) e informado o CPF já existente `12345678901`, clicando em **Cadastrar**.
+3. **Resultado esperado:** Requisição rejeitada com `409 Conflict` e exibição de notificação clara informando que o CPF já está cadastrado.
+4. **Resultado obtido:** Notificação exibida no canto superior direito com `"Algo deu errado! Este CPF já está cadastrado no sistema."`, mantendo o formulário aberto para correção.
+
+![Erro de validação ao tentar cadastrar CPF já existente](evidencias/PeopleError.jpg)
+
+---
+
+### 3.4. Épico 2 — Listagem de Relatos com Identificação de Anonimato (`/records`)
+1. **O que foi testado:** Distinção visual imediata entre relatos anônimos e identificados diretamente na listagem de relatos, sem necessidade de inspecionar envolvidos manualmente.
+2. **Como foi testado:** Acessado o menu **Relatos** (`/records`) e verificadas as colunas **Identificação**, **Envolvidos**, **Empresa** e os filtros disponíveis.
+3. **Resultado esperado:** Relato `#1` exibindo tag verde `Identificado` (`2 envolvidos`) e relatos `#2` e `#3` exibindo tag laranja `Anônimo` (`1 envolvido` e `0 envolvidos`).
+4. **Resultado obtido:** Tags de identificação, contagens de envolvidos e filtros por busca/status/anonimato exibidos exatamente conforme esperado.
+
+![Listagem de relatos com coluna de identificação e envolvidos](evidencias/Records1.png)
+
+---
+
+### 3.5. Épico 2 — Gestão de Envolvidos por Relato (`/records` → Drawer Envolvidos)
+1. **O que foi testado:** Consulta de envolvidos vinculados a um relato, indicação de anonimato dentro do painel e formulário de novo vínculo.
+2. **Como foi testado:** Clicado no ícone/link de **Envolvidos** do relato `#1` (`Descumprimento de política de privacidade de dados`).
+3. **Resultado esperado:** Drawer exibindo empresa associada, alerta `Relato identificado` (por possuir envolvido do tipo `Relatante`), formulário de vínculo (`Pessoa` + `Tipo de envolvimento`) e tabela com os vínculos atuais (`Ana Silva` como `Relatante` e `Bruno Costa` como `Denunciado`).
+4. **Resultado obtido:** Drawer carregado com o alerta verde de relato identificado, campos de vínculo e tabela completa dos envolvidos com tags coloridas por papel.
+
+![Drawer de envolvidos exibindo relato identificado e pessoas vinculadas](evidencias/Records2.png)
+
+---
+
+### 3.6. Épico 1 — Cadastrar nova pessoa pela interface e verificar na listagem (`/people`)
+1. **O que foi testado:** Cadastro de pessoa pelo modal e exibição imediata na listagem.
+2. **Como foi testado:** Banco recriado com `phinx:migrate` + `phinx:seed`. Em **Pessoas**, clicado em **Cadastrar**, preenchidos `Mariana Souza`, CPF `77788899900`, `mariana.souza@example.com` e data `20/05/1992`, e clicado em **Cadastrar**.
+3. **Resultado esperado:** Modal fechado e nova linha na tabela com CPF formatado (`000.000.000-00`) e data em `DD/MM/YYYY`.
+4. **Resultado obtido:** Modal fechado e a pessoa `#4 Mariana Souza` apareceu na listagem com CPF `777.888.999-00` e data `20/05/1992`.
+
+![Pessoa cadastrada aparecendo na listagem](evidencias/PeopleCreate.jpg)
+
+---
+
+### 3.7. Épico 2 — Vincular Relatante torna o relato identificado (`/records` → Drawer Envolvidos)
+1. **O que foi testado:** Vínculo de pessoa a um relato pela interface e mudança automática de anônimo para identificado.
+2. **Como foi testado:** No relato `#3` (tag `Anônimo`, `0 envolvidos`), aberto o Drawer **Envolvidos**, selecionada `Mariana Souza`, tipo **Relatante**, e clicado em **Vincular**. Depois, fechado o Drawer para conferir a tabela de relatos.
+3. **Resultado esperado:** Pessoa listada com a tag `Relatante`, alerta do Drawer mudando de **Relato anônimo** para **Relato identificado** e, na tabela de relatos, tag `Identificado` com `1 envolvido`.
+4. **Resultado obtido:** Conforme esperado: o alerta mudou para **Relato identificado**, a tabela do Drawer passou a `Pessoas vinculadas (1)` com Mariana Souza (`Relatante`), e a linha `#3` da listagem passou a exibir `Identificado` e `1 envolvido`.
+
+| Antes (relato anônimo) | Depois (relato identificado) |
+|---|---|
+| ![Drawer do relato #3 antes do vínculo](evidencias/RecordsLink-antes.jpg) | ![Drawer do relato #3 após vincular Relatante](evidencias/RecordsLink.jpg) |
+
+![Listagem de relatos com o #3 identificado](evidencias/RecordsLink-tabela.jpg)
+
+---
+
+### 3.8. Épico 2 — Cenário de falha: vínculo sem dados obrigatórios e pessoa já vinculada
+1. **O que foi testado:** Bloqueio de vínculo inválido pela interface.
+2. **Como foi testado:** No Drawer **Envolvidos** do relato `#1`, clicado em **Vincular** sem selecionar pessoa nem tipo; depois aberto o seletor de pessoa.
+3. **Resultado esperado:** Mensagens `"Selecione uma pessoa."` e `"Selecione o tipo."` sem envio à API; Ana Silva e Bruno Costa aparecem desabilitados com o sufixo `— já vinculado`, impedindo o vínculo duplicado (que a API rejeitaria com `409`, ver Cenário 5).
+4. **Resultado obtido:** Conforme esperado: as duas mensagens de obrigatoriedade apareceram em vermelho, e no seletor Ana Silva e Bruno Costa ficaram desabilitados com `— já vinculado`, enquanto Carla Mendes e Mariana Souza permaneceram selecionáveis.
+
+| Campos obrigatórios | Pessoas já vinculadas desabilitadas |
+|---|---|
+| ![Validação de campos obrigatórios no vínculo](evidencias/RecordsLinkError.jpg) | ![Pessoas já vinculadas desabilitadas no seletor](evidencias/RecordsLinkError-ja-vinculado.jpg) |
+
+---
+
+### 3.9. Tratamento das limitações do back-end (soft delete + índice `UNIQUE`)
+
+Riscos descritos na seção 4 do [DESIGN_PLAN.md](DESIGN_PLAN.md), validados na interface logo após os cenários 3.6–3.8.
+
+**a) Revincular pessoa removida do mesmo relato**
+1. **Como foi testado:** No relato `#3`, desvinculada Mariana Souza (relato voltou a `Anônimo`) e tentado vinculá-la novamente como **Relatante**.
+2. **Resultado esperado:** O back-end responde `500` (`Duplicate entry '3-4'`); a interface mostra mensagem explicativa em vez do erro SQL.
+3. **Resultado obtido:** `POST /records/3/involvements` retornou `500` e foi exibida a notificação *"Não foi possível vincular. Esta pessoa já foi vinculada e removida deste relato anteriormente, e o sistema não permite um novo vínculo."*
+
+![Mensagem amigável ao revincular pessoa removida](evidencias/Ajuste-revincular-500.jpg)
+
+**b) Aviso ao excluir pessoa**
+1. **Como foi testado:** Mariana Souza vinculada como **Testemunha** no relato `#2`; em **Pessoas**, clicado em excluir na linha dela e depois em **Sim**.
+2. **Resultado esperado:** Confirmação avisando que os vínculos permanecem e que o CPF não poderá ser cadastrado novamente.
+3. **Resultado obtido:** Confirmação exibida com o aviso completo; após **Sim**, mensagem `"Pessoa excluída com sucesso!"` e a pessoa saiu da listagem.
+
+![Confirmação de exclusão com aviso](evidencias/Ajuste-excluir-pessoa-aviso.jpg)
+
+**c) Recadastrar CPF de pessoa excluída**
+1. **Como foi testado:** Tentado cadastrar novamente uma pessoa com o CPF `77788899900` (da Mariana Souza excluída).
+2. **Resultado esperado:** O back-end responde `500`; a interface mostra mensagem explicativa em vez do erro SQL.
+3. **Resultado obtido:** Notificação *"Não foi possível salvar a pessoa. Verifique se o CPF não pertence a uma pessoa excluída anteriormente."*, com o modal mantido aberto.
+
+![Mensagem amigável ao reutilizar CPF de pessoa excluída](evidencias/Ajuste-cpf-excluido-500.jpg)
+
+**d) Vínculo de pessoa excluída no Drawer**
+1. **Como foi testado:** Aberto o Drawer **Envolvidos** do relato `#2` após excluir Mariana Souza.
+2. **Resultado esperado:** O vínculo continua listado (a API retorna `person: null`) sem quebrar a tela, identificado como pessoa excluída.
+3. **Resultado obtido:** Linha exibida como *"Pessoa excluída (#4)"* com a observação *"O cadastro foi removido, mas o vínculo continua no relato."*, CPF `-` e tag `Testemunha`.
+
+![Vínculo de pessoa excluída no Drawer](evidencias/Ajuste-pessoa-excluida-drawer.jpg)
