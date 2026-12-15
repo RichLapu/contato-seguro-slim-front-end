@@ -5,6 +5,7 @@ import { App, Divider, Form, Modal } from 'antd';
 import { handleServiceError, hasServiceError } from '@domain/@shared/service.helper';
 import { sleep } from '@domain/@shared/sleep';
 import { useCompaniesContext } from '@domain/company/Companies.context';
+import { useInvolvementSummaryStore } from '@domain/involvement/InvolvementSummaries.context';
 
 import { createRecord } from '../api/create-record.service';
 import { useRecordsContext } from '../Records.context';
@@ -15,6 +16,7 @@ export function CreateRecordModal() {
 
     const { setIsCreateModalVisible, fetchRecords } = useRecordsContext();
     const { companies } = useCompaniesContext();
+    const summaries = useInvolvementSummaryStore();
 
     const [form] = Form.useForm<Values>();
 
@@ -34,6 +36,8 @@ export function CreateRecordModal() {
         if (hasServiceError(response))
             return handleServiceError(app, response);
 
+        // relato novo ainda não tem envolvidos: o resumo (anônimo, 0 envolvidos) dispensa consulta
+        summaries.setNewRecord(response.data.record.id);
         close();
         fetchRecords();
     };

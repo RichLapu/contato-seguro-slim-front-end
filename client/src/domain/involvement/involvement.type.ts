@@ -25,11 +25,14 @@ export namespace Involvement {
         type: Type;
     };
 
-    export type RecordSummary = {
-        isAnonymous: boolean;
-        count: number;
-        isLoading: boolean;
-    };
+    /**
+     * Resumo dos envolvidos de um relato, exibido nas listagens.
+     * `error` indica que não foi possível consultar: o relato não deve aparecer como anônimo nem como identificado.
+     */
+    export type Summary =
+        | { status: 'loading' }
+        | { status: 'error' }
+        | { status: 'loaded'; isAnonymous: boolean; count: number };
 }
 
 export const INVOLVEMENT_TYPE_META: Record<

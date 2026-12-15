@@ -81,6 +81,7 @@ A implementação seguirá fielmente a arquitetura modular existente em `client/
 - **Página (`People.page.tsx`):**
   - Listagem em `Table` com ID, Nome, CPF formatado visualmente (`000.000.000-00`), E-mail, Data de nascimento formatada (`DD/MM/YYYY`) e ações.
   - Barra de busca em tempo real por **nome, CPF (com ou sem pontuação) ou e-mail** para atender rapidamente o caso de consulta/localização de contatos.
+- **Regras (`person.search.ts`, `person.validation.ts`):** a busca (`matchesPersonSearch`) é a mesma na listagem e na seleção de pessoa do Drawer; as validações de nome e CPF do formulário ficam em funções puras testadas, e `PersonFields` só as liga às regras do `Form`.
 
 ### 3.3. Domínio `involvement` (`client/src/domain/involvement/`)
 - **Tipos (`involvement.type.ts`):**
@@ -97,22 +98,36 @@ A implementação seguirá fielmente a arquitetura modular existente em `client/
     1. **Cabeçalho / Resumo do Relato:** título, empresa e indicador destacado (`Alert` / `Tag`) informando claramente se o relato é **Anônimo** (sem relatante) ou **Identificado** (possui relatante), com explicação objetiva da regra.
     2. **Formulário inline "Vincular pessoa":** `Select` pesquisável por nome/CPF/e-mail listando pessoas cadastradas (desabilitando ou sinalizando visualmente pessoas já vinculadas ao relato) + `Select` de tipo de envolvimento (`Relatante`, `Testemunha`, `Vítima`, `Denunciado`) + botão **Vincular**.
     3. **Tabela de envolvidos atuais:** pessoa (nome, CPF formatado, e-mail), `Tag` colorida do tipo de envolvimento e ação para desvincular (`Popconfirm`).
-  - Ao vincular ou desvincular com sucesso, o Drawer recarrega `GET /records/{record_id}/involvements` e notifica o `RecordsContext` para atualizar o status de anonimato e a contagem de envolvidos na tabela principal de Relatos.
+  - Ao vincular ou desvincular com sucesso, o hook `useRecordInvolvements` recarrega só `GET /records/{record_id}/involvements` (as pessoas não mudam) e grava a lista no store compartilhado de resumos, que atualiza anonimato e contagem na tabela de Relatos e no Dashboard sem nova consulta.
 
 ### 3.4. Melhorias na Tela de Relatos (`Records.page.tsx`, `Records.context.tsx`, `RecordsActionsCell.tsx`)
 - **Identificação clara de anonimato na listagem:**
-  - `RecordsContext` buscará em paralelo os dados de envolvimento (`GET /records/{id}/involvements`) para os relatos listados e manterá um mapa `involvementsSummaryByRecordId` com `{ isAnonymous: boolean; count: number; isLoading: boolean }`.
+  - Os resumos vêm do store compartilhado `involvement-summary.store.ts` (via `useInvolvementSummaries`), com estado explícito por relato: `loading`, `error` ou `loaded` (`isAnonymous`, `count`). Uma falha aparece como **Indisponível**, nunca como "Anônimo".
   - Nova coluna **Identificação** exibindo `Tag` de destaque:
     - `Anônimo` (laranja/cinza com ícone de proteção/oculto) quando `is_anonymous === true`
     - `Identificado` (verde/azul com ícone de usuário) quando `is_anonymous === false`
   - Coluna **Envolvidos** mostrando a quantidade de pessoas vinculadas e acesso rápido ao Drawer.
   - Coluna **Empresa** exibindo `record.company?.name` (já retornado pela API) para dar contexto operacional na tabela.
-- **Filtros operacionais:** busca por título/descrição e filtros rápidos por **Status** e por **Identificação** (`Todos`, `Anônimos`, `Identificados`).
+- **Filtros operacionais:** busca por título/descrição/empresa e filtros rápidos por **Status** e por **Identificação** (`Todos`, `Anônimos`, `Identificados`), aplicados pela função pura `filterRecords` (`record.filters.ts`). Relatos com resumo ainda desconhecido não entram nos filtros de anonimato.
 
 ### 3.5. Bônus de Criatividade — Dashboard Operacional (`Dashboard.page.tsx`)
 - Enriquecer a página inicial além do aviso de exemplo com:
   - Cards de indicadores (`Statistic`): Total de Empresas, Total de Pessoas, Total de Relatos, Relatos Anônimos vs. Identificados.
   - Distribuição de relatos por status (barras de progresso / tags) e links de acesso rápido para **Pessoas**, **Relatos** e **Empresas**.
+- O carregamento fica no hook `useDashboardMetrics` e o cálculo na função pura `computeRecordMetrics` (`record.metrics.ts`); a página só exibe.
+
+### 3.6. Organização em camadas e eficiência (revisão pós-feedback)
+O feedback da avaliação apontou organização das regras de negócio, separação de responsabilidades entre camadas e eficiência no acesso a dados. No `client/` isso foi tratado assim:
+
+| Camada | Responsabilidade | Arquivos |
+|---|---|---|
+| **API** | Só HTTP (um serviço por rota) | `domain/*/api/*.service.ts` (sem mudança) |
+| **Regras de domínio** (funções puras, testadas) | Filtros, métricas, status, resumo de envolvidos, opções de pessoa, busca e validação | `record.status.ts`, `record.filters.ts`, `record.metrics.ts`, `involvement.rules.ts`, `person.search.ts`, `person.validation.ts`, `@shared/concurrency.ts` |
+| **Estado / dados** (hooks e store) | Carregar, deduplicar, guardar e atualizar dados | `involvement-summary.store.ts`, `InvolvementSummaries.context.tsx`, `useRecordInvolvements.ts`, `dashboard/useDashboardMetrics.ts`, `Records.context.tsx` |
+| **UI** | Só renderização e eventos | `pages/*.page.tsx`, `components/*.tsx` |
+
+- **Fonte única de status:** rótulos e cores (tag e gráfico) em `RECORD_STATUS_META`, usados no formulário, na listagem e no Dashboard (antes havia três cópias, com cores diferentes entre Relatos e Dashboard).
+- **Store de resumos de envolvidos:** `GET /records` não informa o anonimato e o `server/` não pode ser alterado, então cada resumo continua exigindo `GET /records/{id}/involvements`. O store reduz essas consultas ao mínimo: reaproveita resumos com menos de 30 s entre telas, não repete consultas em andamento, limita a 4 consultas simultâneas, mantém o valor anterior visível enquanto revalida e é atualizado direto após vincular/desvincular, criar (relato novo é anônimo com 0 envolvidos, pela regra do PRD) ou excluir relato.
 
 ---
 
@@ -120,9 +135,9 @@ A implementação seguirá fielmente a arquitetura modular existente em `client/
 
 | Risco / Desafio | Impacto | Decisão / Mitigação |
 |---|---|---|
-| **`GET /records` não retorna `is_anonymous`** e `server/` não pode ser alterado | Sem consultar `/involvements`, não seria possível mostrar na listagem se o relato é anônimo | `RecordsContext` consulta `GET /records/{id}/involvements` em paralelo (`Promise.allSettled`) após listar os relatos e atualiza pontualmente o relato alterado (`refreshRecordSummary(recordId)`). |
-| **Latência de ~1 s por requisição PHP no Docker Windows** | Múltiplas requisições sequenciais degradam UX | Disparar buscas de resumo em paralelo (`Promise.allSettled`), exibir estados de `loading` claros e atualizar apenas o registro alterado após mutações. |
-| **Resposta de `POST /records/{id}/involvements` não traz `person` populado** | Lista ficaria sem nome/CPF se apenas inserisse o retorno no estado | Sempre recarregar `GET /records/{id}/involvements` após criar ou remover um vínculo, garantindo tanto `person` completo quanto `is_anonymous` recalculado pelo back-end. |
+| **`GET /records` não retorna `is_anonymous`** e `server/` não pode ser alterado | Sem consultar `/involvements`, não seria possível mostrar na listagem se o relato é anônimo | Store compartilhado de resumos (seção 3.6): uma consulta por relato só quando o resumo não é conhecido ou tem mais de 30 s, sem duplicar consultas em andamento, e atualização direta após mutações. Relatos e Dashboard compartilham os mesmos resumos. |
+| **Latência de ~1 s por requisição PHP no Docker Windows** | Múltiplas requisições degradam UX e sobrecarregam a API | Consultas de resumo com no máximo 4 simultâneas (`mapWithConcurrency`), estados `loading`/`error` explícitos e valor anterior visível durante a revalidação. |
+| **Resposta de `POST /records/{id}/involvements` não traz `person` populado** | Lista ficaria sem nome/CPF se apenas inserisse o retorno no estado | Recarregar apenas `GET /records/{id}/involvements` após criar ou remover um vínculo (1 consulta em vez de 3), garantindo `person` completo e `is_anonymous` recalculado pelo back-end; a mesma resposta atualiza o resumo na listagem. |
 | **Mensagens de erro da API em inglês (`409 Conflict`)** | UX inconsistente para usuário final em português | Usar `makeMessage` em `handleServiceError` mapeando `409` em Pessoas (`"Este CPF já está cadastrado."`) e em Envolvimentos (`"Esta pessoa já está vinculada a este relato."`), além de `404` e `422`. |
 | **Formatação de CPF e data entre UI e API** | API exige CPF com 11 dígitos numéricos (`^\d{11}$`) e `birth_date` em `YYYY-MM-DD` | Normalizar CPF removendo caracteres não numéricos antes de validar/enviar e usar `DatePicker` com serialização explícita `format('YYYY-MM-DD')`. Na exibição em tabelas/selects, formatar para `000.000.000-00` e `DD/MM/YYYY`. |
 | **Performance do Vite em Docker Windows** | Travamento do dev server ao varrer `.pnpm-store` | Configurado `interval: 1000` e `ignored` incluindo `**/.pnpm-store/**` em [client/vite.config.ts](client/vite.config.ts). |

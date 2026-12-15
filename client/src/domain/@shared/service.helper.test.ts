@@ -1,3 +1,5 @@
+import type { useAppProps } from 'antd/es/app/context';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { handleServiceError, hasServiceError } from './service.helper';
@@ -36,11 +38,14 @@ describe('handleServiceError', () => {
         modal: { error: vi.fn() },
     });
 
+    /** The mock implements only what `handleServiceError` uses; the full `useAppProps` is not needed. */
+    const asAppProps = (app: ReturnType<typeof makeApp>) => app as unknown as useAppProps;
+
     it('calls notification.error with error.message when response is an Error', () => {
         const app = makeApp();
         const response = new Error('something broke');
 
-        handleServiceError(app, response);
+        handleServiceError(asAppProps(app), response);
 
         expect(app.notification.error).toHaveBeenCalledWith({
             message: 'Algo deu errado!',
@@ -55,7 +60,7 @@ describe('handleServiceError', () => {
             error: { type: 'INTERNAL_ERROR', description: 'Internal server error' },
         };
 
-        handleServiceError(app, response);
+        handleServiceError(asAppProps(app), response);
 
         expect(app.notification.error).toHaveBeenCalledWith({
             message: 'Algo deu errado!',
@@ -71,7 +76,7 @@ describe('handleServiceError', () => {
         };
         const makeMessage = vi.fn().mockReturnValue('Este CNPJ já está cadastrado.');
 
-        handleServiceError(app, response, makeMessage);
+        handleServiceError(asAppProps(app), response, makeMessage);
 
         expect(makeMessage).toHaveBeenCalledWith(response);
         expect(app.notification.error).toHaveBeenCalledWith({
@@ -88,7 +93,7 @@ describe('handleServiceError', () => {
         };
         const makeMessage = vi.fn().mockReturnValue(null);
 
-        handleServiceError(app, response, makeMessage);
+        handleServiceError(asAppProps(app), response, makeMessage);
 
         expect(app.notification.error).toHaveBeenCalledWith({
             message: 'Algo deu errado!',

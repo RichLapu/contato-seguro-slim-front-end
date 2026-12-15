@@ -5,6 +5,7 @@ import { App, Button, Popconfirm, Space } from 'antd';
 import { DeleteOutlined, EditOutlined, TeamOutlined } from '@ant-design/icons';
 import { handleServiceError, hasServiceError } from '@domain/@shared/service.helper';
 import { sleep } from '@domain/@shared/sleep';
+import { useInvolvementSummaryStore } from '@domain/involvement/InvolvementSummaries.context';
 
 import { deleteRecord } from '../api/delete-record.service';
 import type { Record } from '../record.type';
@@ -23,6 +24,7 @@ export function RecordsActionsCell({ record }: Props) {
         fetchRecords,
     } = useRecordsContext();
 
+    const summaries = useInvolvementSummaryStore();
     const app = App.useApp();
 
     const handleInvolvements = () => {
@@ -47,6 +49,7 @@ export function RecordsActionsCell({ record }: Props) {
         if (hasServiceError(response))
             return handleServiceError(app, response);
 
+        summaries.remove(record.id);
         setIsPopconfirmVisible(false);
         fetchRecords();
     };

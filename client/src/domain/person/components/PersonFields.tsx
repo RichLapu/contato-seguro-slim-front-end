@@ -2,10 +2,19 @@ import { Fragment } from 'react';
 
 import { DatePicker, Form, Input } from 'antd';
 
-import { normalizeDigits } from '@domain/@shared/formatters';
 import dayjs from 'dayjs';
 
 import type { PersonFormValues } from '../person.mapper';
+import { validateCpfInput, validateNameInput } from '../person.validation';
+
+/** Adapta uma validação do domínio (mensagem ou `null`) para a regra do formulário. */
+const toRule = (validate: (value: string | undefined) => string | null) => ({
+    validator: (_: unknown, value: string | undefined) => {
+        const error = validate(value);
+
+        return error ? Promise.reject(new Error(error)) : Promise.resolve();
+    },
+});
 
 export function PersonFields() {
     return (
@@ -15,14 +24,7 @@ export function PersonFields() {
                 label="Nome completo"
                 rules={[
                     { required: true, message: 'Por favor, digite o nome completo.' },
-                    {
-                        validator: (_, value: string | undefined) => {
-                            if (!value || value.trim().length > 0)
-                                return Promise.resolve();
-
-                            return Promise.reject(new Error('O nome não pode ficar em branco.'));
-                        },
-                    },
+                    toRule(validateNameInput),
                 ]}
             >
                 <Input placeholder="Nome completo da pessoa" />
@@ -33,20 +35,7 @@ export function PersonFields() {
                 label="CPF"
                 rules={[
                     { required: true, message: 'Por favor, digite o CPF.' },
-                    {
-                        validator: (_, value: string | undefined) => {
-                            if (!value)
-                                return Promise.resolve();
-
-                            if (/[^\d.\-\s]/.test(value))
-                                return Promise.reject(new Error('O CPF deve conter apenas números.'));
-
-                            if (normalizeDigits(value).length !== 11)
-                                return Promise.reject(new Error('O CPF deve ter exatamente 11 dígitos numéricos.'));
-
-                            return Promise.resolve();
-                        },
-                    },
+                    toRule(validateCpfInput),
                 ]}
             >
                 <Input placeholder="11 dígitos numéricos (ex: 12345678901)" maxLength={14} />
