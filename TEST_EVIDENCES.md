@@ -156,30 +156,34 @@ Executadas dentro do container `frontend`:
 Riscos descritos na seção 4 do [DESIGN_PLAN.md](DESIGN_PLAN.md), validados na interface logo após os cenários 3.6–3.8.
 
 **a) Revincular pessoa removida do mesmo relato**
-1. **Como foi testado:** No relato `#3`, desvinculada Mariana Souza (relato voltou a `Anônimo`) e tentado vinculá-la novamente como **Relatante**.
-2. **Resultado esperado:** O back-end responde `500` (`Duplicate entry '3-4'`); a interface mostra mensagem explicativa em vez do erro SQL.
-3. **Resultado obtido:** `POST /records/3/involvements` retornou `500` e foi exibida a notificação *"Não foi possível vincular. Esta pessoa já foi vinculada e removida deste relato anteriormente, e o sistema não permite um novo vínculo."*
+1. **O que foi testado:** Tentativa de vincular de novo a um relato uma pessoa que já foi desvinculada dele.
+2. **Como foi testado:** No relato `#3`, desvinculada Mariana Souza (relato voltou a `Anônimo`) e tentado vinculá-la novamente como **Relatante**.
+3. **Resultado esperado:** O back-end responde `500` (`Duplicate entry '3-4'`); a interface mostra mensagem explicativa em vez do erro SQL.
+4. **Resultado obtido:** `POST /records/3/involvements` retornou `500` e foi exibida a notificação *"Não foi possível vincular. Esta pessoa já foi vinculada e removida deste relato anteriormente, e o sistema não permite um novo vínculo."*
 
 ![Mensagem amigável ao revincular pessoa removida](evidencias/Ajuste-revincular-500.jpg)
 
 **b) Aviso ao excluir pessoa**
-1. **Como foi testado:** Mariana Souza vinculada como **Testemunha** no relato `#2`; em **Pessoas**, clicado em excluir na linha dela e depois em **Sim**.
-2. **Resultado esperado:** Confirmação avisando que os vínculos permanecem e que o CPF não poderá ser cadastrado novamente.
-3. **Resultado obtido:** Confirmação exibida com o aviso completo; após **Sim**, mensagem `"Pessoa excluída com sucesso!"` e a pessoa saiu da listagem.
+1. **O que foi testado:** Aviso exibido ao excluir uma pessoa vinculada a relatos.
+2. **Como foi testado:** Mariana Souza vinculada como **Testemunha** no relato `#2`; em **Pessoas**, clicado em excluir na linha dela e depois em **Sim**.
+3. **Resultado esperado:** Confirmação avisando que os vínculos permanecem e que o CPF não poderá ser cadastrado novamente.
+4. **Resultado obtido:** Confirmação exibida com o aviso completo; após **Sim**, mensagem `"Pessoa excluída com sucesso!"` e a pessoa saiu da listagem.
 
 ![Confirmação de exclusão com aviso](evidencias/Ajuste-excluir-pessoa-aviso.jpg)
 
 **c) Recadastrar CPF de pessoa excluída**
-1. **Como foi testado:** Tentado cadastrar novamente uma pessoa com o CPF `77788899900` (da Mariana Souza excluída).
-2. **Resultado esperado:** O back-end responde `500`; a interface mostra mensagem explicativa em vez do erro SQL.
-3. **Resultado obtido:** Notificação *"Não foi possível salvar a pessoa. Verifique se o CPF não pertence a uma pessoa excluída anteriormente."*, com o modal mantido aberto.
+1. **O que foi testado:** Tentativa de cadastrar o CPF de uma pessoa excluída.
+2. **Como foi testado:** Tentado cadastrar novamente uma pessoa com o CPF `77788899900` (da Mariana Souza excluída).
+3. **Resultado esperado:** O back-end responde `500`; a interface mostra mensagem explicativa em vez do erro SQL.
+4. **Resultado obtido:** Notificação *"Não foi possível salvar a pessoa. Verifique se o CPF não pertence a uma pessoa excluída anteriormente."*, com o modal mantido aberto.
 
 ![Mensagem amigável ao reutilizar CPF de pessoa excluída](evidencias/Ajuste-cpf-excluido-500.jpg)
 
 **d) Vínculo de pessoa excluída no Drawer**
-1. **Como foi testado:** Aberto o Drawer **Envolvidos** do relato `#2` após excluir Mariana Souza.
-2. **Resultado esperado:** O vínculo continua listado (a API retorna `person: null`) sem quebrar a tela, identificado como pessoa excluída.
-3. **Resultado obtido:** Linha exibida como *"Pessoa excluída (#4)"* com a observação *"O cadastro foi removido, mas o vínculo continua no relato."*, CPF `-` e tag `Testemunha`.
+1. **O que foi testado:** Exibição, no Drawer, do vínculo de uma pessoa excluída.
+2. **Como foi testado:** Aberto o Drawer **Envolvidos** do relato `#2` após excluir Mariana Souza.
+3. **Resultado esperado:** O vínculo continua listado (a API retorna `person: null`) sem quebrar a tela, identificado como pessoa excluída.
+4. **Resultado obtido:** Linha exibida como *"Pessoa excluída (#4)"* com a observação *"O cadastro foi removido, mas o vínculo continua no relato."*, CPF `-` e tag `Testemunha`.
 
 ![Vínculo de pessoa excluída no Drawer](evidencias/Ajuste-pessoa-excluida-drawer.jpg)
 
@@ -187,11 +191,13 @@ Riscos descritos na seção 4 do [DESIGN_PLAN.md](DESIGN_PLAN.md), validados na 
 
 ## 4. Revisão de camadas e eficiência (pós-feedback)
 
-Mudanças descritas na seção 3.6 do [DESIGN_PLAN.md](DESIGN_PLAN.md). Validadas com o build de produção servido localmente e cada chamada à API registrada. Base: 3 relatos e 4 pessoas do seed.
+Mudanças descritas na seção 3.6 do [DESIGN_PLAN.md](DESIGN_PLAN.md). Validadas com o build de produção (`pnpm build`) servido localmente por um proxy que registra cada chamada à API. Base: 3 relatos e 4 pessoas do seed. Os dados criados nos testes foram removidos do banco de desenvolvimento em seguida (ver o fim da seção).
 
-### 4.1. Requisições por ação (antes × depois)
-
-"Antes" vem do código anterior (contagem das chamadas no fluxo); "depois" foi medido na interface. N = número de relatos.
+### 4.1. Requisições à API por ação (antes × depois)
+1. **O que foi testado:** Quantas chamadas à API cada ação faz depois da revisão, comparando com o código anterior.
+2. **Como foi testado:** Cada ação foi executada na interface com o registro de chamadas zerado antes. O "antes" foi contado no código anterior (chamadas feitas em cada fluxo). N = número de relatos.
+3. **Resultado esperado:** Menos chamadas sem mudar o comportamento. O resumo de envolvidos de um relato só é consultado quando ainda não é conhecido ou tem mais de 30 s.
+4. **Resultado obtido:**
 
 | Ação | Antes | Depois (medido) |
 |---|---:|---:|
@@ -204,13 +210,40 @@ Mudanças descritas na seção 3.6 do [DESIGN_PLAN.md](DESIGN_PLAN.md). Validada
 | Excluir relato | 2 + N | **2** |
 | Editar relato | 2 + N | **2** se os resumos têm até 30 s; senão 2 + N |
 
-### 4.2. Comportamento verificado na interface
+### 4.2. Dashboard e Relatos mostram os mesmos dados da API
+1. **O que foi testado:** Indicadores do Dashboard, colunas Identificação e Envolvidos e o filtro de anonimato, depois da troca para o store compartilhado de resumos.
+2. **Como foi testado:** Aberto o **Dashboard**, conferidos os números com `GET /records/{id}/involvements` de cada relato. Em seguida, aberto **Relatos** pelo menu e selecionado o filtro **Somente anônimos**.
+3. **Resultado esperado:** Números iguais aos da API; o filtro mostra só os relatos anônimos.
+4. **Resultado obtido:** Dashboard com 2 empresas, 4 pessoas, 1/3 anônimo, 2/3 identificados e status 1/1/1/0, iguais à API. Em Relatos, `#1` Identificado (2 envolvidos), `#2` Anônimo (1) e `#3` Identificado (1); o filtro mostrou só o `#2`.
 
-1. **Dashboard:** indicadores iguais aos da API (2 empresas, 4 pessoas, 1/3 anônimo, 2/3 identificados, distribuição por status 1/1/1/0).
-2. **Relatos:** colunas Identificação e Envolvidos iguais ao `GET /records/{id}/involvements` de cada relato; filtro **Somente anônimos** mostra só o `#2`.
-3. **Drawer `#2`:** busca por CPF com máscara (`111.222`) encontra Carla Mendes, desabilitada como "já vinculado". Ao vincular Ana Silva como **Relatante**, o Drawer passa a "Relato identificado" e o `#2` sai do filtro **Somente anônimos** sem consulta extra. Ao desvincular, volta a "Anônimo" e reaparece no filtro.
-4. **Cadastrar relato:** o relato novo aparece como **Anônimo · 0 envolvidos** sem consultar `/records/{id}/involvements`. Excluído em seguida, a lista volta aos 3 relatos.
-5. **Pessoas:** a busca por CPF com máscara (`987.654`) e por e-mail em maiúsculas encontra Bruno Costa. No cadastro, nome só com espaços e CPF com letra ou com 9 dígitos mostram as mensagens de validação, e um CPF válido com máscara é aceito.
-6. **Console do navegador:** nenhum erro.
+### 4.3. Vincular e desvincular atualizam o anonimato sem consulta extra
+1. **O que foi testado:** Atualização da listagem após vincular e desvincular um Relatante.
+2. **Como foi testado:** Com o filtro **Somente anônimos** ativo, aberto o Drawer do `#2`. Buscado o CPF `111.222` (Carla Mendes, já vinculada) e depois vinculada Ana Silva como **Relatante**. Em seguida, desvinculada.
+3. **Resultado esperado:** Pessoa já vinculada desabilitada na busca; ao vincular, o relato passa a Identificado e sai do filtro; ao desvincular, volta a Anônimo, tudo sem consulta extra.
+4. **Resultado obtido:** Carla Mendes aparece como "já vinculado" e desabilitada. Após vincular, o Drawer mostrou "Relato identificado" e o `#2` saiu do filtro. Após desvincular, voltou a "Anônimo" e reapareceu. Cada ação fez 2 chamadas (seção 4.1).
 
-As linhas de teste criadas nos itens 3 e 4 (vínculo Ana↔`#2` e o relato temporário) foram removidas do banco de desenvolvimento depois da verificação. Por causa do índice `UNIQUE` com *soft delete* (seção 3.9), o vínculo removido impediria revincular a mesma pessoa ao relato.
+### 4.4. Relato novo é anônimo sem consultar envolvidos
+1. **O que foi testado:** Resumo de um relato recém-cadastrado.
+2. **Como foi testado:** Em **Relatos**, cadastrado um relato temporário e conferidas as chamadas registradas. Depois, o relato foi excluído.
+3. **Resultado esperado:** Relato novo exibido como Anônimo com 0 envolvidos (regra do PRD: sem Relatante é anônimo), sem chamar `/records/{id}/involvements` para ele.
+4. **Resultado obtido:** O relato apareceu como **Anônimo · 0 envolvidos** sem nenhuma consulta de envolvidos para ele. Após a exclusão, a lista voltou aos 3 relatos com 2 chamadas.
+
+### 4.5. Busca e validação em Pessoas
+1. **O que foi testado:** Busca compartilhada (`matchesPersonSearch`) e validações do formulário (`person.validation`).
+2. **Como foi testado:** Em **Pessoas**, buscado `987.654` e `BRUNO.COSTA@EXAMPLE`. No modal de cadastro, digitado nome só com espaços, CPF `123.45a`, CPF `123.456.789` e CPF `123.456.789-09`.
+3. **Resultado esperado:** Busca por CPF com máscara e por e-mail sem diferenciar maiúsculas; mensagens de validação para nome em branco, CPF com letra e CPF incompleto; CPF com máscara aceito.
+4. **Resultado obtido:** As duas buscas encontraram Bruno Costa. Exibidas as mensagens "O nome não pode ficar em branco.", "O CPF deve conter apenas números." e "O CPF deve ter exatamente 11 dígitos numéricos."; o CPF `123.456.789-09` foi aceito sem erro.
+
+### 4.6. Cadastro de pessoa e CPF duplicado (Épico 1)
+1. **O que foi testado:** Os dois cenários de validação do Épico 1, refeitos após a revisão.
+2. **Como foi testado:** Cadastrada `Teste Requisito` com CPF `456.789.123-09` e data `15/03/1990`. Depois, tentado cadastrar `Teste Duplicado` com o CPF `45678912309`.
+3. **Resultado esperado:** A primeira pessoa aparece na listagem; a segunda é recusada com mensagem clara e o modal continua aberto.
+4. **Resultado obtido:** "Pessoa cadastrada com sucesso!" e a pessoa `#5` apareceu com CPF `456.789.123-09`, gravado na API só com dígitos (`45678912309`) e data `1990-03-15`. Na segunda tentativa, a API respondeu `409` e a tela mostrou "Este CPF já está cadastrado no sistema." com o modal aberto.
+
+### 4.7. Vínculo sem dados obrigatórios (Épico 2)
+1. **O que foi testado:** Cenário de falha do Épico 2 com o formulário de vínculo vazio.
+2. **Como foi testado:** No Drawer do relato `#1`, clicado em **Vincular** sem escolher pessoa nem tipo.
+3. **Resultado esperado:** Mensagens nos dois campos e nenhuma chamada à API.
+4. **Resultado obtido:** Exibidos "Selecione uma pessoa." e "Selecione o tipo."; nenhuma chamada registrada.
+
+Em todos os cenários da seção 4, o console do navegador não mostrou erros de JavaScript (apenas o registro de rede do `409` esperado no item 4.6). Os dados de teste (o vínculo Ana↔`#2`, o relato temporário e a pessoa `#5`) foram removidos do banco de desenvolvimento depois da verificação: por causa do índice `UNIQUE` com *soft delete* (seção 3.9), o vínculo removido impediria revincular a mesma pessoa ao relato e o CPF da pessoa excluída não poderia ser reutilizado.
