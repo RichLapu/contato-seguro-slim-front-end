@@ -2,13 +2,14 @@ import { Fragment, useMemo, useState } from 'react';
 
 import { Button, Input, Row, type TableColumnsType, Typography } from 'antd';
 
-import { formatCpf, formatDate, normalizeDigits } from '@domain/@shared/formatters';
+import { formatCpf, formatDate } from '@domain/@shared/formatters';
 import { Show } from '@domain/@shared/Show';
 import { Table } from '@domain/@shared/Table';
 import { CreatePersonModal } from '@domain/person/components/CreatePersonModal';
 import { EditPersonModal } from '@domain/person/components/EditPersonModal';
 import { PeopleActionsCell } from '@domain/person/components/PeopleActionsCell';
 import { PeopleContextProvider } from '@domain/person/People.context';
+import { matchesPersonSearch } from '@domain/person/person.search';
 import type { Person } from '@domain/person/person.type';
 
 const COLUMNS: TableColumnsType<Person.Model> = [
@@ -51,22 +52,10 @@ function PeopleContent({
 }) {
     const [search, setSearch] = useState('');
 
-    const filteredPeople = useMemo(() => {
-        const term = search.trim().toLowerCase();
-
-        if (!term)
-            return people;
-
-        const termDigits = normalizeDigits(term);
-
-        return people.filter(person => {
-            const matchesName = person.name.toLowerCase().includes(term);
-            const matchesEmail = person.email.toLowerCase().includes(term);
-            const matchesCpf = termDigits.length > 0 && normalizeDigits(person.cpf).includes(termDigits);
-
-            return matchesName || matchesEmail || matchesCpf;
-        });
-    }, [people, search]);
+    const filteredPeople = useMemo(
+        () => people.filter(person => matchesPersonSearch(person, search)),
+        [people, search]
+    );
 
     return (
         <main>

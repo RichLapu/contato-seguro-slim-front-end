@@ -11,9 +11,9 @@ Executadas dentro do container `frontend`:
 | Verificação | Comando | Resultado Obtido |
 |---|---|---|
 | Lint (ESLint) | `pnpm lint` | **Aprovado** (0 erros, 0 *warnings*) |
-| Typecheck (TypeScript) | `pnpm exec tsc -p tsconfig.app.json --noEmit` | **Aprovado nos arquivos criados/alterados** — os únicos erros (4) estão em `service.helper.test.ts`, arquivo do template original não modificado (mock parcial de `useAppProps`). *Obs.: `pnpm lint:tsc` usa o `tsconfig.json` raiz, que tem `files: []` e não verifica nenhum arquivo; por isso o typecheck foi feito direto no `tsconfig.app.json`.* |
-| Testes Unitários (Vitest) | `pnpm test` | **Aprovado** — 5 arquivos de teste, **27/27 testes passaram** (`service.helper.test.ts`, `formatters.test.ts`, `person.error.test.ts`, `person.mapper.test.ts`, `involvement.test.ts`) |
-| Build de Produção (Vite) | `pnpm exec vite build` | **Aprovado** — 3.929 módulos transformados, bundle gerado em `dist/` *(nota: `pnpm build` executa `tsc -b` antes do Vite e falha pelo mesmo erro pré-existente em `service.helper.test.ts` descrito acima; nenhum erro nos arquivos criados/alterados)* |
+| Typecheck (TypeScript) | `pnpm exec tsc -b` | **Aprovado** (0 erros). Os 4 erros que existiam em `service.helper.test.ts` (mock parcial de `useAppProps` no teste do template) foram corrigidos com uma conversão de tipo explícita no próprio teste, sem mudar o que ele verifica. *Obs.: `pnpm lint:tsc` usa o `tsconfig.json` raiz, que tem `files: []` e não verifica nenhum arquivo; por isso o typecheck é feito com `tsc -b`, o mesmo do `pnpm build`.* |
+| Testes Unitários (Vitest) | `pnpm test` | **Aprovado** — 12 arquivos, **74/74 testes** (os 5 arquivos originais + `concurrency`, `involvement-summary.store`, `involvement.rules`, `person.search`, `person.validation`, `record.filters` e `record.metrics`) |
+| Build de Produção | `pnpm build` (`tsc -b && vite build`) | **Aprovado** — bundle gerado em `dist/` (o aviso de *chunk* acima de 500 kB vem do tamanho do Ant Design e já existia) |
 
 ---
 
@@ -182,3 +182,35 @@ Riscos descritos na seção 4 do [DESIGN_PLAN.md](DESIGN_PLAN.md), validados na 
 3. **Resultado obtido:** Linha exibida como *"Pessoa excluída (#4)"* com a observação *"O cadastro foi removido, mas o vínculo continua no relato."*, CPF `-` e tag `Testemunha`.
 
 ![Vínculo de pessoa excluída no Drawer](evidencias/Ajuste-pessoa-excluida-drawer.jpg)
+
+---
+
+## 4. Revisão de camadas e eficiência (pós-feedback)
+
+Mudanças descritas na seção 3.6 do [DESIGN_PLAN.md](DESIGN_PLAN.md). Validadas com o build de produção servido localmente e cada chamada à API registrada. Base: 3 relatos e 4 pessoas do seed.
+
+### 4.1. Requisições por ação (antes × depois)
+
+"Antes" vem do código anterior (contagem das chamadas no fluxo); "depois" foi medido na interface. N = número de relatos.
+
+| Ação | Antes | Depois (medido) |
+|---|---:|---:|
+| Abrir o Dashboard | 3 + N, todas de uma vez | 3 + N, no máximo 4 simultâneas (6 com N = 3) |
+| Ir do Dashboard para Relatos (até 30 s) | 2 + N | **2** (resumos reaproveitados) |
+| Abrir o Drawer de envolvidos | 2 | 2 |
+| Vincular pessoa | 4 (`POST` + envolvidos + pessoas + envolvidos de novo) | **2** (`POST` + envolvidos) |
+| Desvincular pessoa | 4 | **2** (`DELETE` + envolvidos) |
+| Cadastrar relato | 2 + N + 1 (inclui o relato novo) | **2** se os resumos têm até 30 s; senão 2 + N, nunca o relato novo |
+| Excluir relato | 2 + N | **2** |
+| Editar relato | 2 + N | **2** se os resumos têm até 30 s; senão 2 + N |
+
+### 4.2. Comportamento verificado na interface
+
+1. **Dashboard:** indicadores iguais aos da API (2 empresas, 4 pessoas, 1/3 anônimo, 2/3 identificados, distribuição por status 1/1/1/0).
+2. **Relatos:** colunas Identificação e Envolvidos iguais ao `GET /records/{id}/involvements` de cada relato; filtro **Somente anônimos** mostra só o `#2`.
+3. **Drawer `#2`:** busca por CPF com máscara (`111.222`) encontra Carla Mendes, desabilitada como "já vinculado". Ao vincular Ana Silva como **Relatante**, o Drawer passa a "Relato identificado" e o `#2` sai do filtro **Somente anônimos** sem consulta extra. Ao desvincular, volta a "Anônimo" e reaparece no filtro.
+4. **Cadastrar relato:** o relato novo aparece como **Anônimo · 0 envolvidos** sem consultar `/records/{id}/involvements`. Excluído em seguida, a lista volta aos 3 relatos.
+5. **Pessoas:** a busca por CPF com máscara (`987.654`) e por e-mail em maiúsculas encontra Bruno Costa. No cadastro, nome só com espaços e CPF com letra ou com 9 dígitos mostram as mensagens de validação, e um CPF válido com máscara é aceito.
+6. **Console do navegador:** nenhum erro.
+
+As linhas de teste criadas nos itens 3 e 4 (vínculo Ana↔`#2` e o relato temporário) foram removidas do banco de desenvolvimento depois da verificação. Por causa do índice `UNIQUE` com *soft delete* (seção 3.9), o vínculo removido impediria revincular a mesma pessoa ao relato.

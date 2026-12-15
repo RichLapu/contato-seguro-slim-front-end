@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import {
     Alert,
-    App,
     Button,
     Col,
     Divider,
@@ -13,6 +11,7 @@ import {
     Row,
     Select,
     Space,
+    Spin,
     type TableColumnsType,
     Tag,
     Typography,
@@ -24,22 +23,18 @@ import {
     PlusOutlined,
     UserOutlined,
 } from '@ant-design/icons';
-import { formatCpf, normalizeDigits } from '@domain/@shared/formatters';
-import { handleServiceError, hasServiceError } from '@domain/@shared/service.helper';
+import { formatCpf } from '@domain/@shared/formatters';
 import { Table } from '@domain/@shared/Table';
-import { listPeople } from '@domain/person/api/list-people.service';
-import type { Person } from '@domain/person/person.type';
+import { matchesPersonSearch } from '@domain/person/person.search';
 import { useRecordsContext } from '@domain/record/Records.context';
 
-import { createInvolvement } from '../api/create-involvement.service';
-import { deleteInvolvement } from '../api/delete-involvement.service';
-import { listInvolvements } from '../api/list-involvements.service';
-import { makeInvolvementErrorMessage, makeLinkInvolvementErrorMessage } from '../involvement.error';
+import type { PersonOption } from '../involvement.rules';
 import {
     type Involvement,
     INVOLVEMENT_TYPE_META,
     INVOLVEMENT_TYPE_OPTIONS,
 } from '../involvement.type';
+import { useRecordInvolvements } from '../useRecordInvolvements';
 
 type LinkValues = {
     person_id: number;
@@ -47,118 +42,38 @@ type LinkValues = {
 };
 
 export function RecordInvolvementsDrawer() {
-    const [involvements, setInvolvements] = useState<Involvement.Model[]>([]);
-    const [isAnonymous, setIsAnonymous] = useState(true);
-    const [people, setPeople] = useState<Person.Model[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
-    const [isSubmitting, setIsSubmitting] = useState(false);
-    const [deletingId, setDeletingId] = useState<number | null>(null);
-
     const {
         record,
         setRecordId,
         setIsInvolvementsDrawerVisible,
-        refreshRecordSummary,
     } = useRecordsContext();
 
     if (!record)
         throw new Error('Value of the `record` property is unknown');
 
+    const {
+        involvements,
+        isAnonymous,
+        people,
+        personOptions,
+        isLoading,
+        isSubmitting,
+        deletingId,
+        link,
+        unlink,
+    } = useRecordInvolvements(record.id);
+
     const [form] = Form.useForm<LinkValues>();
-    const app = App.useApp();
     const navigate = useNavigate();
-
-    const loadData = useCallback(async () => {
-        setIsLoading(true);
-
-        const [involvementsRes, peopleRes] = await Promise.all([
-            listInvolvements(record.id),
-            listPeople(),
-        ]);
-
-        setIsLoading(false);
-
-        if (hasServiceError(involvementsRes)) {
-            handleServiceError(app, involvementsRes, makeInvolvementErrorMessage);
-        } else {
-            setInvolvements(involvementsRes.data.involvements);
-            setIsAnonymous(involvementsRes.data.is_anonymous);
-        }
-
-        if (hasServiceError(peopleRes)) {
-            handleServiceError(app, peopleRes);
-        } else {
-            setPeople(peopleRes.data.people);
-        }
-    }, [app, record.id]);
-
-    useEffect(() => {
-        loadData();
-    }, [loadData]);
 
     const close = () => {
         setIsInvolvementsDrawerVisible(false);
         setRecordId(null);
     };
 
-    const linkedPersonIds = useMemo(
-        () => new Set(involvements.map(item => item.person_id)),
-        [involvements]
-    );
-
-    const personOptions = useMemo(
-        () =>
-            people.map(person => {
-                const alreadyLinked = linkedPersonIds.has(person.id);
-                const formattedCpf = formatCpf(person.cpf);
-
-                return {
-                    value: person.id,
-                    disabled: alreadyLinked,
-                    searchText: `${person.name} ${person.cpf} ${formattedCpf} ${person.email}`.toLowerCase(),
-                    label: alreadyLinked
-                        ? `${person.name} (${formattedCpf}) — já vinculado`
-                        : `${person.name} (${formattedCpf})`,
-                };
-            }),
-        [people, linkedPersonIds]
-    );
-
     const handleLink = async (values: LinkValues) => {
-        setIsSubmitting(true);
-
-        const response = await createInvolvement(record.id, values);
-
-        setIsSubmitting(false);
-
-        if (hasServiceError(response))
-            return handleServiceError(app, response, makeLinkInvolvementErrorMessage);
-
-        app.message.success('Pessoa vinculada ao relato com sucesso!');
-        form.resetFields();
-
-        await Promise.all([
-            loadData(),
-            refreshRecordSummary(record.id),
-        ]);
-    };
-
-    const handleUnlink = async (involvementId: number) => {
-        setDeletingId(involvementId);
-
-        const response = await deleteInvolvement(record.id, involvementId);
-
-        setDeletingId(null);
-
-        if (hasServiceError(response))
-            return handleServiceError(app, response, makeInvolvementErrorMessage);
-
-        app.message.success('Vínculo removido com sucesso!');
-
-        await Promise.all([
-            loadData(),
-            refreshRecordSummary(record.id),
-        ]);
+        if (await link(values))
+            form.resetFields();
     };
 
     const columns: TableColumnsType<Involvement.Model> = [
@@ -215,7 +130,7 @@ export function RecordInvolvementsDrawer() {
                     okText="Sim"
                     okType="danger"
                     okButtonProps={{ loading: deletingId === item.id }}
-                    onConfirm={() => handleUnlink(item.id)}
+                    onConfirm={() => unlink(item.id)}
                 >
                     <Button
                         type="text"
@@ -242,7 +157,20 @@ export function RecordInvolvementsDrawer() {
                     </Typography.Text>
                 )}
 
-                {isAnonymous ? (
+                {isAnonymous === null && (
+                    <Spin spinning={isLoading}>
+                        <Alert
+                            type="info"
+                            showIcon
+                            message="Identificação do relato"
+                            description={isLoading
+                                ? 'Consultando os envolvidos...'
+                                : 'Não foi possível verificar se o relato é anônimo.'}
+                        />
+                    </Spin>
+                )}
+
+                {isAnonymous === true && (
                     <Alert
                         type="warning"
                         showIcon
@@ -250,7 +178,9 @@ export function RecordInvolvementsDrawer() {
                         message="Relato anônimo"
                         description="Este relato não possui nenhum envolvido com o papel de Relatante."
                     />
-                ) : (
+                )}
+
+                {isAnonymous === false && (
                     <Alert
                         type="success"
                         showIcon
@@ -302,13 +232,9 @@ export function RecordInvolvementsDrawer() {
                                         placeholder="Buscar por nome, CPF ou e-mail"
                                         options={personOptions}
                                         loading={isLoading}
-                                        filterOption={(input, option) => {
-                                            const term = input.trim().toLowerCase();
-                                            const digits = normalizeDigits(term);
-                                            const text = String(option?.searchText ?? '');
-
-                                            return text.includes(term) || (digits.length > 0 && text.includes(digits));
-                                        }}
+                                        filterOption={(input, option?: PersonOption) =>
+                                            option !== undefined && matchesPersonSearch(option.person, input)
+                                        }
                                     />
                                 </Form.Item>
                             </Col>

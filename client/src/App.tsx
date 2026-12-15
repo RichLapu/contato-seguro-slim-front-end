@@ -3,6 +3,7 @@ import { RouterProvider } from 'react-router';
 import { App as AntdAppProvider, ConfigProvider } from 'antd';
 import ptBR from 'antd/locale/pt_BR';
 
+import { InvolvementSummariesProvider } from '@domain/involvement/InvolvementSummaries.context';
 import dayjs from 'dayjs';
 
 import { router } from './router';
@@ -16,7 +17,9 @@ export function App() {
     return (
         <ConfigProvider locale={ptBR}>
             <AntdAppProvider>
-                <RouterProvider router={router} />
+                <InvolvementSummariesProvider>
+                    <RouterProvider router={router} />
+                </InvolvementSummariesProvider>
             </AntdAppProvider>
         </ConfigProvider>
     );

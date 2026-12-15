@@ -4,14 +4,8 @@ import { Form, Input, Select } from 'antd';
 
 import type { Company } from '@domain/company/company.type';
 
+import { RECORD_STATUS_OPTIONS } from '../record.status';
 import type { Record } from '../record.type';
-
-const STATUS_OPTIONS: { label: string; value: Record.Status }[] = [
-    { label: 'Aguardando investigação', value: 'awaiting_investigation' },
-    { label: 'Investigação em andamento', value: 'investigation_in_progress' },
-    { label: 'Resolvido', value: 'resolved' },
-    { label: 'Arquivado', value: 'archived' },
-];
 
 export type Values = {
     title: string;
@@ -48,7 +42,7 @@ export function RecordFields({ companies }: Props) {
                 label="Status"
                 rules={[{ required: true, message: 'Por favor, selecione um status.' }]}
             >
-                <Select options={STATUS_OPTIONS} placeholder="Selecione um status" />
+                <Select options={RECORD_STATUS_OPTIONS} placeholder="Selecione um status" />
             </Form.Item>
 
             <Form.Item<Values>

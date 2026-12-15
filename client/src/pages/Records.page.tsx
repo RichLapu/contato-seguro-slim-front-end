@@ -9,84 +9,87 @@ import {
     Spin,
     type TableColumnsType,
     Tag,
+    Tooltip,
     Typography,
 } from 'antd';
 
-import { EyeInvisibleOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
+import { EyeInvisibleOutlined, QuestionCircleOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
 import { Show } from '@domain/@shared/Show';
 import { Table } from '@domain/@shared/Table';
 import { CompaniesContextProvider } from '@domain/company/Companies.context';
 import { RecordInvolvementsDrawer } from '@domain/involvement/components/RecordInvolvementsDrawer';
 import type { Involvement } from '@domain/involvement/involvement.type';
+import { useInvolvementSummaries } from '@domain/involvement/InvolvementSummaries.context';
 import { CreateRecordModal } from '@domain/record/components/CreateRecordModal';
 import { EditRecordModal } from '@domain/record/components/EditRecordModal';
 import { RecordsActionsCell } from '@domain/record/components/RecordsActionsCell';
+import {
+    ANONYMITY_FILTER_OPTIONS,
+    filterRecords,
+    INITIAL_RECORD_FILTERS,
+    type RecordFilters,
+} from '@domain/record/record.filters';
+import { RECORD_STATUS_META, RECORD_STATUS_OPTIONS } from '@domain/record/record.status';
 import type { Record as RecordDomain } from '@domain/record/record.type';
 import { RecordsContextProvider } from '@domain/record/Records.context';
 
-type AnonymityFilter = 'all' | 'anonymous' | 'identified';
-
-const STATUS_META: Record<RecordDomain.Status, { label: string; color: string }> = {
-    awaiting_investigation: { label: 'Aguardando investigação', color: 'default' },
-    investigation_in_progress: { label: 'Investigação em andamento', color: 'processing' },
-    resolved: { label: 'Resolvido', color: 'success' },
-    archived: { label: 'Arquivado', color: 'warning' },
-};
-
 const STATUS_FILTER_OPTIONS = [
     { label: 'Todos os status', value: 'all' },
-    ...(Object.entries(STATUS_META) as [RecordDomain.Status, { label: string; color: string }][]).map(
-        ([value, meta]) => ({ label: meta.label, value })
-    ),
+    ...RECORD_STATUS_OPTIONS,
 ];
 
-const ANONYMITY_FILTER_OPTIONS: { label: string; value: AnonymityFilter }[] = [
-    { label: 'Todos os relatos', value: 'all' },
-    { label: 'Somente anônimos', value: 'anonymous' },
-    { label: 'Somente identificados', value: 'identified' },
-];
+function AnonymityTag({ summary }: { summary: Involvement.Summary | undefined }) {
+    if (!summary || summary.status === 'loading')
+        return <Spin size="small" />;
+
+    if (summary.status === 'error')
+        return (
+            <Tooltip title="Não foi possível consultar os envolvidos deste relato.">
+                <Tag icon={<QuestionCircleOutlined />}>Indisponível</Tag>
+            </Tooltip>
+        );
+
+    return summary.isAnonymous ? (
+        <Tag icon={<EyeInvisibleOutlined />} color="orange">
+            Anônimo
+        </Tag>
+    ) : (
+        <Tag icon={<UserOutlined />} color="green">
+            Identificado
+        </Tag>
+    );
+}
 
 function RecordsContent({
     isLoading,
     records,
-    involvementSummaryByRecordId,
     setRecordId,
     setIsCreateModalVisible,
     setIsInvolvementsDrawerVisible,
 }: {
     isLoading: boolean;
     records: RecordDomain.Model[];
-    involvementSummaryByRecordId: Record<number, Involvement.RecordSummary>;
     setRecordId: (id: number) => void;
     setIsCreateModalVisible: (visible: boolean) => void;
     setIsInvolvementsDrawerVisible: (visible: boolean) => void;
 }) {
-    const [search, setSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState<'all' | RecordDomain.Status>('all');
-    const [anonymityFilter, setAnonymityFilter] = useState<AnonymityFilter>('all');
+    const [filters, setFilters] = useState<RecordFilters>(INITIAL_RECORD_FILTERS);
 
-    const filteredRecords = useMemo(() => {
-        const term = search.trim().toLowerCase();
+    const recordIds = useMemo(() => records.map(item => item.id), [records]);
+    const summaries = useInvolvementSummaries(recordIds);
 
-        return records.filter(item => {
-            const matchesSearch =
-                !term ||
-                item.title.toLowerCase().includes(term) ||
-                item.description.toLowerCase().includes(term) ||
-                (item.company?.name.toLowerCase().includes(term) ?? false);
+    const filteredRecords = useMemo(
+        () => filterRecords(records, filters, summaries),
+        [records, filters, summaries]
+    );
 
-            const matchesStatus = statusFilter === 'all' || item.status === statusFilter;
+    const changeFilter = <K extends keyof RecordFilters>(key: K) => (value: RecordFilters[K]) =>
+        setFilters(current => ({ ...current, [key]: value }));
 
-            const summary = involvementSummaryByRecordId[item.id];
-            const matchesAnonymity =
-                anonymityFilter === 'all' ||
-                (!summary?.isLoading &&
-                    ((anonymityFilter === 'anonymous' && summary?.isAnonymous === true) ||
-                        (anonymityFilter === 'identified' && summary?.isAnonymous === false)));
-
-            return matchesSearch && matchesStatus && matchesAnonymity;
-        });
-    }, [records, search, statusFilter, anonymityFilter, involvementSummaryByRecordId]);
+    const openInvolvements = (id: number) => {
+        setRecordId(id);
+        setIsInvolvementsDrawerVisible(true);
+    };
 
     const columns: TableColumnsType<RecordDomain.Model> = [
         {
@@ -107,51 +110,37 @@ function RecordsContent({
             title: 'Status',
             dataIndex: 'status',
             render: (value: RecordDomain.Status) => {
-                const meta = STATUS_META[value];
+                const meta = RECORD_STATUS_META[value];
 
-                return <Tag color={meta?.color}>{meta?.label ?? value}</Tag>;
+                return <Tag color={meta?.tagColor}>{meta?.label ?? value}</Tag>;
             },
         },
         {
             title: 'Identificação',
             key: 'anonymity',
-            render: (_, item) => {
-                const summary = involvementSummaryByRecordId[item.id];
-
-                if (!summary || summary.isLoading)
-                    return <Spin size="small" />;
-
-                return summary.isAnonymous ? (
-                    <Tag icon={<EyeInvisibleOutlined />} color="orange">
-                        Anônimo
-                    </Tag>
-                ) : (
-                    <Tag icon={<UserOutlined />} color="green">
-                        Identificado
-                    </Tag>
-                );
-            },
+            render: (_, item) => <AnonymityTag summary={summaries.get(item.id)} />,
         },
         {
             title: 'Envolvidos',
             key: 'involvements',
             render: (_, item) => {
-                const summary = involvementSummaryByRecordId[item.id];
+                const summary = summaries.get(item.id);
 
-                if (!summary || summary.isLoading)
+                if (!summary || summary.status === 'loading')
                     return <Spin size="small" />;
+
+                const label = summary.status === 'loaded'
+                    ? `${summary.count} ${summary.count === 1 ? 'envolvido' : 'envolvidos'}`
+                    : 'Ver envolvidos';
 
                 return (
                     <Button
                         size="small"
                         type="link"
                         icon={<TeamOutlined />}
-                        onClick={() => {
-                            setRecordId(item.id);
-                            setIsInvolvementsDrawerVisible(true);
-                        }}
+                        onClick={() => openInvolvements(item.id)}
                     >
-                        {summary.count} {summary.count === 1 ? 'envolvido' : 'envolvidos'}
+                        {label}
                     </Button>
                 );
             },
@@ -180,21 +169,21 @@ function RecordsContent({
                 <Input.Search
                     placeholder="Buscar por título, descrição ou empresa..."
                     allowClear
-                    value={search}
-                    onChange={event => setSearch(event.target.value)}
+                    value={filters.search}
+                    onChange={event => changeFilter('search')(event.target.value)}
                     style={{ width: 320 }}
                 />
 
                 <Select
-                    value={statusFilter}
-                    onChange={setStatusFilter}
+                    value={filters.status}
+                    onChange={changeFilter('status')}
                     options={STATUS_FILTER_OPTIONS}
                     style={{ width: 230 }}
                 />
 
                 <Select
-                    value={anonymityFilter}
-                    onChange={setAnonymityFilter}
+                    value={filters.anonymity}
+                    onChange={changeFilter('anonymity')}
                     options={ANONYMITY_FILTER_OPTIONS}
                     style={{ width: 200 }}
                 />
@@ -217,7 +206,6 @@ export function Records() {
                     {({
                         isLoading,
                         records,
-                        involvementSummaryByRecordId,
                         setRecordId,
                         setIsCreateModalVisible,
                         isCreateModalVisible,
@@ -229,7 +217,6 @@ export function Records() {
                             <RecordsContent
                                 isLoading={isLoading}
                                 records={records}
-                                involvementSummaryByRecordId={involvementSummaryByRecordId}
                                 setRecordId={setRecordId}
                                 setIsCreateModalVisible={setIsCreateModalVisible}
                                 setIsInvolvementsDrawerVisible={setIsInvolvementsDrawerVisible}
